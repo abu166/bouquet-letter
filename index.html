@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For you</title>
+<meta name="description" content="Something I made for you.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#14060d">
+<meta property="og:title" content="For you">
+<meta property="og:description" content="Something I made for you.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23e8407f' d='M16 28S3 20 3 11a7 7 0 0 1 13-3 7 7 0 0 1 13 3c0 9-13 17-13 17z'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="A bouquet of pink roses and peonies wrapped in paper with a ribbon"></canvas>
+
+<p id="opening" class="line" aria-live="polite"></p>
+
+<div id="ending">
+  <p id="closing" class="line"></p>
+  <button id="read" type="button" disabled>Read the letter</button>
+</div>
+
+<div id="cover">
+  <button id="envelope" type="button" aria-label="Open the envelope">
+    <span class="env-back"></span>
+    <span class="env-card"></span>
+    <span class="env-front"></span>
+    <span class="env-flap"></span>
+    <span class="seal"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 27S4 19.600 4 11.400a6.400 6.400 0 0 1 12-2.900 6.400 6.400 0 0 1 12 2.900C28 19.600 16 27 16 27z"/></svg></span>
+    <span class="env-name"></span>
+  </button>
+  <p class="hint">Tap to open</p>
+</div>
+
+<dialog id="letter" aria-label="Letter">
+  <article class="paper">
+    <button id="close" type="button" aria-label="Close the letter">&times;</button>
+    <p class="greeting"></p>
+    <div class="body"></div>
+    <p class="signoff"></p>
+  </article>
+</dialog>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
