@@ -1,4 +1,4 @@
-import config from './config.js?v=6';
+import config from './config.js?v=7';
 
 const $ = s => document.querySelector(s);
 const cover = $('#cover'), closing = $('#closing'), read = $('#read'), letter = $('#letter'), canvas = $('#scene');
@@ -37,7 +37,7 @@ async function scene() {
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { RoomEnvironment }, B] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
     import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js'),
-    import('three/addons/environments/RoomEnvironment.js'), import('./bouquet.js?v=6'),
+    import('three/addons/environments/RoomEnvironment.js'), import('./bouquet.js?v=7'),
     document.fonts.load('500 40px Caveat', config.tag),
   ]);
 

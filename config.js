@@ -7,9 +7,9 @@ export default {
   letter: {
     greeting: 'My Mimi,',
     paragraphs: [
-      'Surprise! A whole bouquet, just for you. No vase, no watering, just smile.',
-      'I tried to make the prettiest flowers in the world, but you’re still prettier.',
-      'Now come here, you owe me a kiss.',
+      'I’m so thankful that I have you.',
+      'Thank you for your smile, your care, and for simply being you. You make me really happy.',
+      'These flowers are for you.',
     ],
     signoff: 'Yours, forever',
     signature: '',                              // your name, if you want it at the bottom
