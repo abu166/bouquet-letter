@@ -34,7 +34,7 @@ vec3 petal(float a, float v, float k, float phi, float q, float b){
   float t1 = th + c*v;
   float r = .02 + .06*k + L*(cos(th) - cos(t1))/c;
   float y = L*(sin(t1) - sin(th))/c - .14*k;
-  float W = mix(.44, .66, k) * mix(.30, 1., smoothstep(0., .6, v)) * (1. - uFull*.22);
+  float W = mix(.44, .66, k) * mix(.30, 1., smoothstep(0., .6, v)) * (1. - min(uFull, 1.)*.16);
   float ang = phi + a*W/(max(r, 0.) + .17);
   r += .045*a*(1.-k*.6);
   float e = max(0., (v - .68)/.32); e *= e;
@@ -60,7 +60,7 @@ function petalPoint(a, v, k, phi, q, b, ruffle, full) {
   if (abs(c) < .02) c = .02;
   const t1 = th + c * v;
   let r = .02 + .06 * k + L * (cos(th) - cos(t1)) / c, y = L * (sin(t1) - sin(th)) / c - .14 * k;
-  const W = lerp(.44, .66, k) * lerp(.30, 1, step(0, .6, v)) * (1 - full * .22);
+  const W = lerp(.44, .66, k) * lerp(.30, 1, step(0, .6, v)) * (1 - min(full, 1) * .16);
   const ang = phi + a * W / (max(r, 0) + .17);
   r += .045 * a * (1 - k * .6);
   const e = pow(max(0, (v - .68) / .32), 2);
@@ -72,10 +72,10 @@ function petalPoint(a, v, k, phi, q, b, ruffle, full) {
   r += w * .026 * sin(a * 6.7 + q * 55);
   return [cos(ang) * r, y, sin(ang) * r];
 }
-const HALF_OPEN = .8;
+const BUD = .08, HALF_OPEN = .8;
 function bake(g, ruffle, full) {
   const { aP, aR } = g.attributes, n = aR.count, A = V(), B = V(), C = V();
-  for (const [name, b] of [['0', HALF_OPEN], ['1', 1]]) {
+  for (const [name, b] of [['', BUD], ['0', HALF_OPEN], ['1', 1]]) {
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const a = aP.getX(i), v = aP.getY(i), k = aP.getZ(i), phi = aP.getW(i), q = aR.getX(i);
@@ -84,8 +84,8 @@ function bake(g, ruffle, full) {
       C.fromArray(petalPoint(a, v + .02, k, phi, q, b, ruffle, full)).sub(A);
       A.toArray(pos, i * 3); B.cross(C).normalize().toArray(nor, i * 3);
     }
-    g.setAttribute('bP' + name, new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('bN' + name, new THREE.BufferAttribute(nor, 3));
+    g.setAttribute(name ? 'bP' + name : 'position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute(name ? 'bN' + name : 'normal', new THREE.BufferAttribute(nor, 3));
   }
 }
 
@@ -121,7 +121,7 @@ function petalMaterials(uniforms) {
       .replace('#include <common>', '#include <common>\n' + head)
       .replace('#include <beginnormal_vertex>', `
         vec3 pp, objectNormal;
-        if (iBloom < .051) { pp = vec3(0.); objectNormal = vec3(0., 1., 0.); }
+        if (iBloom < .081) { pp = position; objectNormal = normal; }
         else if (iBloom >= .8) { float m = (iBloom - .8)*5.; pp = mix(bP0, bP1, m); objectNormal = mix(bN0, bN1, m); }
         else {
           pp = petal(aP.x, aP.y, aP.z, aP.w, aR, iBloom);
@@ -137,14 +137,17 @@ function petalMaterials(uniforms) {
         varying vec3 vDeep, vPale; varying vec4 vP; varying float vBloom, vQ;`)
       .replace('#include <color_fragment>', `
         float k = vP.z, v = vP.y, a = vP.x;
-        vec3 tint = mix(vDeep, vPale, smoothstep(.12, 1.15, k*.62 + v*.42 + (vQ-.5)*.16));
+        vec3 tint = mix(vDeep, vPale, smoothstep(.18, 1.12, k*.50 + v*v*.55 + (vQ-.5)*.20));
         tint = mix(tint, vPale*1.08, smoothstep(.80, 1., max(v, abs(a)*v))*.42);
         float vein = sin(a*46./(.5+v) + vQ*30.)*.5 + sin(a*83. + v*7. + vQ*50.)*.5;
         tint *= 1. + vein*.035*(1. - v*.5);
         if (!gl_FrontFacing) tint = mix(tint, vPale, .22);
-        float ao = mix(.16, 1., smoothstep(.12, .86, v + k*.10));
-        ao *= mix(.72, 1., smoothstep(0., .4, k));
-        diffuseColor.rgb = tint * mix(vec3(ao*ao, ao*ao, ao*ao), vec3(1.), ao*.55) * uReal;`)
+        float ao = mix(.10, 1., smoothstep(.16, .92, v + k*.06));
+        ao *= mix(.70, 1., smoothstep(0., .45, k));
+        float grain = fract(sin(dot(floor(vec2(a*70. + vQ*90., v*90.)), vec2(12.9898, 78.233)))*43758.5453);
+        tint *= .975 + grain*.05;
+        vec3 shade = vDeep*vDeep*.42;
+        diffuseColor.rgb = mix(shade, tint, ao*ao*(3.-2.*ao)) * uReal;`)
       .replace('#include <emissivemap_fragment>', `
         float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.);
         totalEmissiveRadiance += tint * ao * uReal * (.04 + rim*.20 + uGlow*.09);
@@ -155,18 +158,18 @@ function petalMaterials(uniforms) {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\n' + PETAL_GLSL + 'attribute float iBloom; attribute vec3 bP0, bP1;')
-      .replace('#include <begin_vertex>', `vec3 transformed = iBloom < .051 ? vec3(0.) : vec3(1.);
+      .replace('#include <begin_vertex>', `vec3 transformed = position;
         if (iBloom >= .8) transformed = mix(bP0, bP1, (iBloom - .8)*5.);
-        else if (iBloom >= .051) transformed = petal(aP.x, aP.y, aP.z, aP.w, aR, iBloom);`);
+        else if (iBloom >= .081) transformed = petal(aP.x, aP.y, aP.z, aP.w, aR, iBloom);`);
   };
   return { mat, depth };
 }
 
 const PALETTE = [
-  ['#c4064f', '#ff5c9c'], ['#d41a66', '#ff86b4'], ['#d02a6a', '#ff93b8'],
-  ['#b00343', '#f23f82'], ['#d9447a', '#ffafc6'], ['#d93671', '#ff9dbf'],
+  ['#b3003f', '#ff4f93'], ['#cf1560', '#ff84b3'], ['#d2366f', '#ffa9c6'],
+  ['#960034', '#e8286f'], ['#dc5583', '#ffc7d6'], ['#c8245f', '#ff94b9'],
 ];
-const BLUSH = [['#d84a7e', '#ffb8cd'], ['#d9608a', '#ffc9da'], ['#c93272', '#ff94b9']];
+const BLUSH = [['#dc6a90', '#ffd6e0'], ['#e08a9c', '#ffe6e2'], ['#cf4a80', '#ffb6cf']];
 
 // A batch of flowers of one variety. `items`: [{pos, dir, size, spin, at, colors}]
 function flowerBatch(items, { petals, na, nv, ruffle, full }, shared) {
@@ -192,20 +195,29 @@ function flowerBatch(items, { petals, na, nv, ruffle, full }, shared) {
   for (const f of items) {
     f.quat = new THREE.Quaternion().setFromUnitVectors(up, f.dir)
       .multiply(new THREE.Quaternion().setFromAxisAngle(up, f.spin));
-    f.from = f.pos.clone().lerp(TIE, .3);
+    f.foot = TIE.clone().add(V(f.pos.x * .06, 0, f.pos.z * .06));
+    f.from = f.foot.clone().lerp(f.pos, .35);
   }
-  // grow(item) -> 0..1 how far that flower has risen and opened
-  const update = grow => {
+  const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.25, 1, 6, 1, true),
+    new THREE.MeshStandardMaterial({ color: '#3d6b38', roughness: .65 }), n);
+  stems.frustumCulled = false; stems.receiveShadow = true;
+  const q = new THREE.Quaternion(), d = V();
+  // rise(f): the bud climbing out of the paper on its stem. open(f): bud to full bloom. Both 0..1.
+  const update = (rise, open) => {
     items.forEach((f, i) => {
-      const g = grow(f), rise = 1 - pow(1 - min(1, g * 2.2), 3);
-      p.lerpVectors(f.from, f.pos, rise);
-      s.setScalar(max(1e-4, f.size * lerp(.35, 1, min(1, g * 1.3)) * min(1, g * 8)));
+      const u = rise(f), o = open(f), up1 = 1 - pow(1 - u, 3);
+      p.lerpVectors(f.from, f.pos, up1);
+      s.setScalar(max(1e-4, f.size * lerp(.62, 1, o * (2 - o)) * min(1, u * 3)));
       mesh.setMatrixAt(i, m.compose(p, f.quat, s));
-      bloom.array[i] = lerp(.05, f.open ?? 1, g * g * (3 - 2 * g));
+      d.subVectors(p, f.foot); const len = d.length();
+      q.setFromUnitVectors(up, d.normalize());
+      s.set(.021, u > 0 ? len : 1e-4, .021);
+      stems.setMatrixAt(i, m.compose(p.addScaledVector(d, -len / 2), q, s));
+      bloom.array[i] = lerp(BUD, f.open ?? 1, o * o * (3 - 2 * o));
     });
-    mesh.instanceMatrix.needsUpdate = bloom.needsUpdate = true;
+    mesh.instanceMatrix.needsUpdate = stems.instanceMatrix.needsUpdate = bloom.needsUpdate = true;
   };
-  return { mesh, uniforms, update, items };
+  return { mesh, stems, uniforms, update, items };
 }
 
 /* ---------- the opening rose, written in letters ---------- */
@@ -222,10 +234,12 @@ function letterRose(hero, text, uniforms) {
 
   const P = [], R = [], C = [], pos = [], N = 34;
   for (let i = 0; i < N; i++) {
-    const k = i / (N - 1), q = hero.petalSeeds[i], rows = Math.round(lerp(8, 15, k)), cols = Math.round(lerp(9, 26, k));
+    // which way this petal runs on screen, so the words always read left to right
+    const phi = i * 2.399963, flip = V(-sin(phi), 0, cos(phi)).applyQuaternion(hero.quat).x < 0;
+    const k = i / (N - 1), q = hero.petalSeeds[i], rows = Math.round(lerp(6, 15, k)), cols = Math.round(lerp(7, 26, k));
     for (let r = 2; r <= rows; r++) for (let j = 0; j <= cols; j++) {
       P.push((j / cols) * 2 - 1, r / rows, k, i * 2.399963); R.push(q);
-      C.push(chars.indexOf(text[(j + r * 3) % text.length])); pos.push(0, 0, 0);
+      C.push(chars.indexOf(text[((flip ? cols - j : j) + r * 3) % text.length])); pos.push(0, 0, 0);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -259,7 +273,7 @@ function letterRose(hero, text, uniforms) {
         vCol *= 1. + .35*sin(uTime*2. + id*40.);
         vAl = inn*(1.-o); vC = aC;
         gl_Position = projectionMatrix*mv;
-        gl_PointSize = uPx*.058*length(modelMatrix[0].xyz)*projectionMatrix[1][1]/-mv.z;
+        gl_PointSize = uPx*mix(.036, .060, smoothstep(0., .7, aP.z))*length(modelMatrix[0].xyz)*projectionMatrix[1][1]/-mv.z;
       }`,
     fragmentShader: `
       uniform sampler2D map; uniform float uN; varying float vC, vAl; varying vec3 vCol;
@@ -296,40 +310,59 @@ function shadowed(mesh) { mesh.castShadow = mesh.receiveShadow = true; return me
 // Florist paper: overlapping sheets with pointed corners, lower at the front.
 function wrapping() {
   const group = new THREE.Group(), sheets = [];
-  const mk = (color, emissive) => new THREE.MeshStandardMaterial({
-    color, emissive, emissiveIntensity: .30, side: THREE.DoubleSide, roughness: .8 });
-  const blush = mk('#f7b3c8', '#c8406f'), ivory = mk('#f8e6e2', '#b8707f'), rose = mk('#ee86a8', '#b82a5e');
-  const add = (phi, spread, height, r0, mat, q, order) => {
-    const g = sheet(44, 26, (s, v) => {
-      const top = height * (1 - .30 * pow(abs(s), 1.6)), y = v * top;
-      const f = y / 3;
-      const a = phi + s * spread * lerp(1.15, .92, v);
-      const pleat = (sin(a * 15) * .034 + sin(a * 26 + 1) * .016) * max(.25, 1.15 - f * .7);
-      const crumple = sin(a * 5 + y * 3.1) * .025 * f + sin(a * 9 - y * 5.3) * .010 * f;
-      const flare = pow(v, 6) * (.16 + .10 * sin(s * 5 + q * 20));
-      const r = .30 + r0 + 2.22 * pow(max(f, 0), .88) + pleat * (.4 + f) + crumple + .03 * s + flare;
+  // crumpled-paper relief, drawn once
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const x = c.getContext('2d'); x.fillStyle = '#808080'; x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 46; i++) {
+    const px = rnd() * 512, py = rnd() * 512, a = rnd() * 6.28, l = range(90, 260), w = range(26, 80);
+    for (const [ox, oy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) {
+      const g = x.createLinearGradient(px + ox - sin(a) * w, py + oy + cos(a) * w, px + ox + sin(a) * w, py + oy - cos(a) * w);
+      const tone = i % 2 ? '#ffffff' : '#000000';
+      g.addColorStop(0, tone + '00'); g.addColorStop(.5, tone + '34'); g.addColorStop(1, tone + '00');
+      x.save(); x.translate(px + ox, py + oy); x.rotate(a); x.translate(-px - ox, -py - oy);
+      x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = g;
+      x.beginPath(); x.moveTo(px + ox - cos(a) * l, py + oy - sin(a) * l);
+      x.lineTo(px + ox + sin(a) * w, py + oy - cos(a) * w); x.lineTo(px + ox + cos(a) * l, py + oy + sin(a) * l);
+      x.lineTo(px + ox - sin(a) * w, py + oy + cos(a) * w); x.fill(); x.restore();
+    }
+  }
+  const bump = new THREE.CanvasTexture(c); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(4, 1);
+  const mk = (color, emissive, glow) => new THREE.MeshStandardMaterial({
+    color, emissive, emissiveIntensity: glow, side: THREE.DoubleSide, roughness: .72, bumpMap: bump, bumpScale: 1.5 });
+
+  // Every layer follows this one surface at its own fixed distance, so layers can never cut through each other.
+  const radius = (a, y) => {
+    const f = y / 2.6;
+    const cone = .32 + 1.62 * pow(min(f, 1), .84) + .42 * max(0, f - 1) + .12 * step(.80, 1, f);   // the rim opens outwards
+    const pleat = sin(a * 14) * .032 + sin(a * 23 + 1) * .014 + sin(a * 5 + .6) * .030;
+    return cone + pleat * (.55 + min(f, 1) * .55);
+  };
+  const back = a => .5 - .5 * cos(a);                    // 0 at the front, 1 at the back
+  const layer = (offset, over, height, mat, order, nu) => {
+    const g = sheet(nu, 30, (s, v) => {
+      const a = PI + s * (PI + over), top = height(a, s), y = v * top;
+      const r = radius(a, y) + offset + (over ? .05 * s : 0);
       return [sin(a) * r, y, cos(a) * r];
     });
     const m = shadowed(new THREE.Mesh(g, mat));
     m.userData.order = order; group.add(m); sheets.push(m);
   };
-  // back → front
-  add(PI, 1.35, 4.05, .02, ivory, .1, 0); add(PI - .95, 1.15, 3.85, .05, blush, .5, .1); add(PI + .95, 1.15, 3.85, .06, blush, .8, .15);
-  add(1.45, 1.05, 3.3, .08, ivory, .3, .3); add(-1.45, 1.05, 3.3, .09, ivory, .7, .35);
-  add(.66, .95, 2.74, .11, blush, .2, .5); add(-.66, .95, 2.74, .135, blush, .9, .6);
-  add(-.1, .62, 1.95, .165, rose, .45, .75);
-  // the skirt under the ribbon
-  for (let i = 0; i < 6; i++) {
-    const phi = i * PI / 3 + .2, q = i * .37;
-    const g = sheet(26, 14, (s, v) => {
-      const y = -v * (1.55 + .14 * cos(s * 3 + q)) * (1 - .10 * abs(s));
-      const a = phi + s * .82;
-      const r = .30 + .014 * i + .52 * pow(v, 1.25) + (sin(a * 13) * .04 + sin(a * 23) * .015) * (.3 + v) + .03 * s;
+  const tissue = mk('#fff3f1', '#e59aae', .20), cream = mk('#fde3e4', '#d9809a', .20), blush = mk('#f6a9c1', '#cf4a7a', .22);
+  layer(0, 0, a => 2.50 + .92 * back(a) + .06 * sin(a * 9) + .035 * sin(a * 17 + 2), tissue, 0, 200);
+  layer(.045, 0, a => 2.38 + .80 * back(a) + .11 * abs(sin(a * 2.5 + .7)), cream, .25, 160);
+  // the outer sheet wraps round once and crosses over at the front in a V
+  layer(.125, .42, (a, s) => 2.42 + .60 * back(a) + .10 * abs(sin(a * 1.5)) - 1.15 * pow(max(0, (abs(s) - .74) / .26), 1.25), blush, .5, 200);
+
+  const skirt = (offset, len, mat, order) => {
+    const g = sheet(170, 16, (s, v) => {
+      const a = s * PI, y = -v * (len + .07 * sin(a * 4 + offset * 30) + .03 * sin(a * 14));
+      const r = .32 + offset + .50 * pow(v, 1.3) + (sin(a * 14) * .042 + sin(a * 23 + 1) * .016) * (.4 + v);
       return [sin(a) * r, y, cos(a) * r];
     });
-    const m = shadowed(new THREE.Mesh(g, i % 2 ? blush : ivory));
-    m.userData.order = .2 + i * .05; group.add(m); sheets.push(m);
-  }
+    const m = shadowed(new THREE.Mesh(g, mat));
+    m.userData.order = order; group.add(m); sheets.push(m);
+  };
+  skirt(0, 1.50, cream, .3); skirt(.05, 1.30, blush, .55);
   group.position.copy(TIE);
   return { group, sheets };
 }
@@ -344,30 +377,40 @@ function strip(center, width, side, n = 60) {
 function ribbon() {
   const g = new THREE.Group();
   const satin = new THREE.MeshPhysicalMaterial({
-    color: '#ffe9e8', roughness: .34, sheen: 1, sheenRoughness: .35, sheenColor: new THREE.Color('#ffb9cd'),
-    side: THREE.DoubleSide, emissive: '#b8627c', emissiveIntensity: .05 });
+    color: '#ffdbe3', roughness: .36, sheen: 1, sheenRoughness: .3, sheenColor: new THREE.Color('#ffc2d4'),
+    clearcoat: .25, clearcoatRoughness: .4, side: THREE.DoubleSide, emissive: '#e0688f', emissiveIntensity: .20 });
   const add = geo => { const m = shadowed(new THREE.Mesh(geo, satin)); g.add(m); return m; };
-  add(sheet(80, 6, (s, v) => {
-    const a = s * PI, r = .50 + .02 * sin(v * PI) + .008 * sin(a * 9 + v * 6);
-    return [sin(a) * r, (v - .5) * .34, cos(a) * r];
+  add(sheet(96, 10, (s, v) => {                          // the band round the paper
+    const a = s * PI, r = .535 + .018 * sin(v * PI) + .010 * sin(v * 19 + sin(a * 2));
+    return [sin(a) * r, (v - .5) * .36, cos(a) * r];
   }));
   for (const d of [-1, 1]) {
-    const loop = (L, H, tilt, z) => strip(t => {
-      const f = t * 2 * PI, x = L * .5 * (1 - cos(f)), y = H * sin(f) * pow(sin(f / 2), 1.2);
-      return [d * (x * cos(tilt) - y * sin(tilt)), x * sin(tilt) + y * cos(tilt), z + .20 * sin(f / 2) - .10 * sin(f)];
-    }, t => lerp(.14, .44, pow(sin(t * PI), .7)), t => {
-      // the ribbon flares towards the viewer, so its width can be seen all the way round
-      const f = t * 2 * PI, nx = -cos(f), ny = sin(f), rx = nx * cos(tilt) - ny * sin(tilt), ry = nx * sin(tilt) + ny * cos(tilt);
-      return [d * rx * .66, ry * .66, .75];
-    });
-    add(loop(1.22, .37, .26, .55)); add(loop(1.0, .30, -.16, .60));
-    const tail = (len, out, q, z) => strip(t =>
-      [d * (.05 + out * pow(t, .8)) + .05 * sin(t * 7 + q) * t, -len * t + .06 * sin(t * PI), z + .10 * sin(t * 6 + q) * t + .13 * t],
-      t => lerp(.15, .30, min(1, t * 4)), t => [cos(.25 * d * t), sin(.35 * d) * .5, .28 * sin(t * 5 + q)], 70);
-    add(tail(2.05, .62, d, .58)); add(tail(1.55, .92, d + 2, .54));
+    const loop = (L, H, tilt, z, W) => add(sheet(8, 72, (s, t) => {
+      const f = t * 2 * PI, body = pow(sin(t * PI), .8);
+      const x = L * .5 * (1 - cos(f)), y = H * sin(f) * pow(sin(f / 2), 1.1);
+      const nx = -cos(f), ny = sin(f), w = s * .5 * lerp(.10, W, body);
+      const X = x + nx * w * .52, Y = y + ny * w * .52;
+      const fold = .022 * cos(s * 7) * (1 - body * .6);   // gathers near the knot
+      return [d * (X * cos(tilt) - Y * sin(tilt)), X * sin(tilt) + Y * cos(tilt), z + .16 * sin(f / 2) + w * .85 + fold];
+    }));
+    loop(1.16, .40, .30, .62, .46); loop(.98, .32, -.20, .68, .42);
+    const tail = (len, out, q, z) => add(sheet(8, 70, (s, t0) => {
+      const t = t0 * (1 - .085 * (1 - abs(s))), w = s * .5 * lerp(.10, .33, min(1, t * 5));   // swallow-tail end
+      const turn = .30 * sin(t * 4.5 + q);
+      return [d * (.04 + out * pow(t, .85)) + .06 * sin(t * 6 + q) * t + w * cos(turn), -len * t + .05 * sin(t * PI),
+        z + .09 * sin(t * 5.5 + q) * t + .16 * t + w * sin(turn) + .018 * cos(s * 6) * (1 - t)];
+    }));
+    tail(1.98, .50, d * .8, .62);
   }
-  const knot = shadowed(new THREE.Mesh(new THREE.SphereGeometry(.18, 24, 18), satin));
-  knot.scale.set(.95, 1.1, .75); knot.position.set(0, 0, .66); g.add(knot);
+  // the knot: a gathered fold of the same satin
+  const k = new THREE.SphereGeometry(1, 40, 28), pos = k.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), square = v => Math.sign(v) * pow(abs(v), .72);
+    const f = 1 + .07 * sin(x * 11 + y * 1.5);
+    pos.setXYZ(i, square(x) * .135 * (1 + .14 * y * y), square(y) * .195, square(z) * .13 * f);
+  }
+  k.computeVertexNormals();
+  add(k).position.set(0, 0, .74);
   g.position.copy(TIE);
   return g;
 }
@@ -375,7 +418,7 @@ function ribbon() {
 function giftTag(text) {
   const c = document.createElement('canvas'); c.width = 768; c.height = 416;
   const x = c.getContext('2d');
-  x.fillStyle = '#eed6cc'; x.fillRect(0, 0, 768, 416);
+  x.fillStyle = '#f6e0d6'; x.fillRect(0, 0, 768, 416);
   x.strokeStyle = '#d98aa4'; x.lineWidth = 5; x.strokeRect(26, 26, 716, 364);
   x.fillStyle = '#9d174b'; x.textAlign = 'center'; x.textBaseline = 'middle';
   let size = 190;
@@ -390,10 +433,12 @@ function giftTag(text) {
   const card = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, .025), [edge, edge, edge, edge, face, face]));
   card.position.set(w / 2 - .12, 0, 0);          // pivot at the eyelet
   const pivot = new THREE.Group(); pivot.add(card);
-  pivot.position.set(.70, -.62, 1.02); pivot.rotation.set(-.06, -.12, -.30);
-  const curve = new THREE.CatmullRomCurve3([V(.04, 0, .74), V(.30, -.22, .96), V(.55, -.52, 1.05), pivot.position.clone()]);
+  pivot.position.set(.66, -.50, 1.10); pivot.rotation.set(-.06, -.12, -.30);
+  const curve = new THREE.CatmullRomCurve3([V(.06, -.08, .84), V(.26, -.20, 1.03), V(.50, -.40, 1.10), pivot.position.clone()]);
   const cord = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .012, 6), new THREE.MeshStandardMaterial({ color: '#d8a56c', roughness: .6 }));
   const g = new THREE.Group(); g.add(cord, pivot); g.position.copy(TIE);
+  for (const o of [cord, pivot]) o.position.z -= .8;     // grows forward from the knot, never through it
+  g.position.z += .8;
   return { group: g, pivot, card };
 }
 
@@ -430,16 +475,14 @@ function greenery(flowers, lite) {
     twigs.push({ p: a.clone().addScaledVector(d, .5), q: new THREE.Quaternion().setFromUnitVectors(up, d.normalize()),
       s: V(r, len, r), c: new THREE.Color(color) });
   };
-  // flower stems
-  for (const f of flowers) twig(TIE.clone().add(V(f.pos.x * .05, 0, f.pos.z * .05)), f.pos, .032, '#3f6b3a');
   // cut ends under the paper
   for (let i = 0; i < 22; i++) {
     const a = i * 2.4, r = .06 + .30 * sqrt(i / 22);
-    twig(TIE.clone().add(V(cos(a) * r * .6, 0, sin(a) * r * .6)), TIE.clone().add(V(cos(a) * r * 1.4, range(-1.95, -1.65), sin(a) * r * 1.4)), .036, i % 3 ? '#4c7a45' : '#6a8f4f');
+    twig(TIE.clone().add(V(cos(a) * r * .6, 0, sin(a) * r * .6)), TIE.clone().add(V(cos(a) * r * 1.4, range(-1.78, -1.52), sin(a) * r * 1.4)), .026, i % 3 ? '#4c7a45' : '#6a8f4f');
   }
   // eucalyptus sprays reaching past the flowers
   for (let i = 0; i < 26; i++) {
-    const a = i * 2.399963 + .4, el = lerp(.10, .95, rnd()), R = range(2.6, 3.05);
+    const a = i * 2.399963 + .4, el = lerp(.44, 1.0, rnd()), R = range(2.15, 2.5);
     const end = V(cos(a) * cos(el) * R, sin(el) * R * .82 - .1, sin(a) * cos(el) * R);
     if (!clear(end, .9)) continue;
     const mid = end.clone().multiplyScalar(.55).add(V(0, -.35, 0)), start = V(end.x * .15, -1.2, end.z * .15);
@@ -458,25 +501,25 @@ function greenery(flowers, lite) {
     }
   }
   // rose leaves tucked between blooms
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 420; i++) {
     const a = i * 2.399963, el = lerp(-.12, 1.35, rnd()), n = V(cos(a) * cos(el), sin(el), sin(a) * cos(el));
-    if (!clear(n, .62)) continue;
-    const p = n.clone().multiply(V(1.66, 1.18, 1.66)), s = range(.6, .9);
-    if (flowers.some(f => f.dir.distanceTo(n) < .24)) continue;
-    const dir = n.clone().add(V(range(-.8, .8), range(-.5, .6), range(-.8, .8)));
+    if (n.z > .15 || el > .9 || el < .38) continue;               // never in front, where they would cut through petals
+    const p = n.clone().multiply(V(1.42, 1.06, 1.42)), s = range(.62, .86);
+    if (flowers.some(f => f.dir.distanceTo(n) < .215)) continue;
+    const dir = n.clone().add(V(range(-.35, .35), range(-.1, .35), range(-.35, .35)));
     blades.push({ p, q: basis(dir, n), s: V(s, s, s), c: new THREE.Color().setHSL(range(.30, .37), range(.35, .5), range(.10, .20)) });
   }
   // baby's breath
   const white = [new THREE.Color('#fffaf5'), new THREE.Color('#ffe3ea')];
-  for (let i = 0; i < 58; i++) {
-    const a = i * 2.399963 + 1.1, el = lerp(.05, 1.0, rnd()), n = V(cos(a) * cos(el), sin(el), sin(a) * cos(el));
+  for (let i = 0; i < 74; i++) {
+    const a = i * 2.399963 + 1.1, el = lerp(.40, 1.05, rnd()), n = V(cos(a) * cos(el), sin(el), sin(a) * cos(el));
     if (!clear(n, .95)) continue;
-    const root = n.clone().multiply(V(1.8, 1.3, 1.8)), hub = n.clone().multiply(V(1, .82, 1)).multiplyScalar(range(2.4, 2.75));
+    const root = n.clone().multiply(V(1.8, 1.3, 1.8)), hub = n.clone().multiply(V(1, .82, 1)).multiplyScalar(range(2.0, 2.32));
     twig(root, hub, .009, '#8fa77c');
-    for (let j = 0; j < 28; j++) {
-      const e = hub.clone().add(V(range(-1, 1), range(-1, 1), range(-1, 1)).normalize().multiplyScalar(range(.06, .34))).addScaledVector(n, .1);
+    for (let j = 0; j < 26; j++) {
+      const e = hub.clone().add(V(range(-1, 1), range(-1, 1), range(-1, 1)).normalize().multiplyScalar(range(.05, .25))).addScaledVector(n, .1);
       if (j % 2 === 0) twig(hub, e, .005, '#9db58a');
-      const s = range(.017, .036);
+      const s = range(.013, .029);
       buds.push({ p: e, q: new THREE.Quaternion().random(), s: V(s, s, s), c: white[j % 5 ? 0 : 1] });
     }
   }
@@ -497,8 +540,8 @@ function greenery(flowers, lite) {
 /* ---------- loose petals in the air ---------- */
 
 export function driftingPetals(count) {
-  const g = sheet(6, 8, (s, t) => {
-    const w = .5 * pow(sin(PI * pow(lerp(.06, .93, t), .72)), .7) * s;
+  const g = sheet(8, 14, (s, t) => {
+    const w = .5 * pow(sin(PI * pow(lerp(.02, .985, t), .72)), .62) * s;
     return [w, t - .5, .35 * w * w * 2 + .25 * pow(t - .4, 2)];
   });
   const A = [], C = [];
@@ -519,8 +562,8 @@ export function driftingPetals(count) {
       .replace('#include <beginnormal_vertex>', 'vPC = iC; mat3 T = tumble(); vec3 objectNormal = T*normal;')
       .replace('#include <begin_vertex>', `
         float fall = fract(iA.y + uTime*(.018 + .022*iA.z));
-        vec3 transformed = T*position*(.13 + .13*iA.w);
-        transformed += vec3((iA.x-.5)*11. + sin(uTime*.6 + iA.w*20.)*.5, 5.2 - fall*11., (iA.w-.5)*8. + cos(uTime*.5 + iA.x*20.)*.4);`);
+        vec3 transformed = T*position*(.10 + .09*iA.x);
+        transformed += vec3((iA.x-.5)*11. + sin(uTime*.6 + iA.w*20.)*.5, 5.2 - fall*11., iA.w*7.5 - 6.2 + cos(uTime*.5 + iA.x*20.)*.4);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPC;')
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vPC;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vPC*.10;');
@@ -555,33 +598,34 @@ function arrange(n, hero) {
 
 export function buildBouquet({ tag, chars, lite = false, total = 49 }) {
   const root = new THREE.Group(), shared = { uGlow: { value: 0 } };
-  const heroDir = V(0, .66, .75).normalize();
+  const heroDir = V(0, .70, .72).normalize();
   const dirs = arrange(total, heroDir);
   const place = d => {                       // tuck the lowest ring in so it sits inside the paper
-    const w = 1.80 * lerp(.80, 1, min(1, max(0, (d.y + .1) / .5)));
-    return d.clone().multiply(V(w, 1.36, w));
+    const w = 1.66 * lerp(.80, 1, min(1, max(0, (d.y + .1) / .5)));
+    return d.clone().multiply(V(w, 1.30, w));
   };
   const rest = dirs.slice(1).map((dir, i) => {
     const peony = i % 3 === 1;
     return { dir: dir.clone().add(V(0, .14 + .42 * max(0, .4 - dir.y), 0)).normalize(), pos: place(dir).multiplyScalar(range(.98, 1.05)), peony, spin: range(0, 6.28),
-      size: peony ? range(.58, .66) : range(.52, .64), open: range(.80, 1),
+      size: peony ? range(.56, .66) : range(.52, .66), open: range(.82, 1), delay: rnd(),
       colors: peony ? BLUSH[i % BLUSH.length] : PALETTE[(i * 5 + (i >> 2)) % PALETTE.length] };
   });
   // Bloom from the front rose outwards.
+  for (const f of rest) f.size *= lerp(.84, 1, min(1, max(0, f.pos.y / .6)));   // smaller blooms at the rim, so they don't crowd
   rest.sort((a, b) => a.dir.distanceTo(heroDir) - b.dir.distanceTo(heroDir));
   rest.forEach((f, i) => { f.at = i / (rest.length - 1); });
 
-  const hero = flowerBatch([{ dir: heroDir, pos: place(heroDir).multiplyScalar(1.15), size: .86, spin: .4, at: 0, colors: ['#c0034c', '#ff5f9e'] }],
-    { petals: 34, na: 18, nv: 18, ruffle: 1, full: 0 }, shared);
-  const roses = flowerBatch(rest.filter(f => !f.peony), { petals: 32, na: lite ? 7 : 9, nv: lite ? 9 : 10, ruffle: 1, full: 0 }, shared);
-  const peonies = flowerBatch(rest.filter(f => f.peony), { petals: 58, na: lite ? 6 : 8, nv: lite ? 7 : 9, ruffle: 1.35, full: 1 }, shared);
+  const hero = flowerBatch([{ dir: heroDir, pos: place(heroDir).multiplyScalar(1.16), size: .74, spin: .4, at: 0, colors: ['#c0034c', '#ff5f9e'] }],
+    { petals: 34, na: 18, nv: 18, ruffle: .9, full: .35 }, shared);
+  const roses = flowerBatch(rest.filter(f => !f.peony), { petals: 30, na: lite ? 8 : 10, nv: lite ? 9 : 11, ruffle: .8, full: 1.25 }, shared);
+  const peonies = flowerBatch(rest.filter(f => f.peony), { petals: 50, na: lite ? 8 : 10, nv: lite ? 7 : 9, ruffle: 1.25, full: 1.7 }, shared);
 
   const aR = hero.mesh.geometry.attributes.aR, per = aR.count / 34;
-  const letters = letterRose({ petalSeeds: Array.from({ length: 34 }, (_, i) => aR.getX(i * per)) }, chars, hero.uniforms);
+  const letters = letterRose({ petalSeeds: Array.from({ length: 34 }, (_, i) => aR.getX(i * per)), quat: hero.items[0].quat }, chars, hero.uniforms);
   const h = hero.items[0];
   letters.pts.position.copy(h.pos); letters.pts.quaternion.copy(h.quat); letters.pts.scale.setScalar(h.size);
 
   const wrap = wrapping(), bow = ribbon(), label = giftTag(tag), green = greenery([h, ...rest], lite);
-  root.add(hero.mesh, roses.mesh, peonies.mesh, letters.pts, wrap.group, bow, label.group, green);
+  root.add(hero.mesh, roses.mesh, peonies.mesh, hero.stems, roses.stems, peonies.stems, letters.pts, wrap.group, bow, label.group, green);
   return { root, shared, hero, roses, peonies, letters, wrap, bow, label, green, heroDir, heroPos: h.pos };
 }
