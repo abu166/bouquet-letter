@@ -7,9 +7,9 @@ export default {
   letter: {
     greeting: 'My Mimi,',
     paragraphs: [
-      'These flowers won’t fade, so you can open them whenever you miss me.',
-      'Look closely at the first rose. It’s written in three words: I love Mimi.',
-      'The real ones are coming too.',
+      'You make my days softer and my heart lighter, just by being you.',
+      'I made you these flowers so that something beautiful is always waiting for you, even when I’m not beside you.',
+      'I’m so lucky it’s you.',
     ],
     signoff: 'Yours, forever',
     signature: '',                              // your name, if you want it at the bottom
