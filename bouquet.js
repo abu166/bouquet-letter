@@ -148,6 +148,8 @@ function petalMaterials(uniforms) {
         tint *= .975 + grain*.05;
         vec3 shade = vDeep*vDeep*.42;
         diffuseColor.rgb = mix(shade, tint, ao*ao*(3.-2.*ao)) * uReal;`)
+      // before it is real, the rose takes the colour of the backdrop, so only its letters show
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = mix(vec3(.080, .010, .027), gl_FragColor.rgb, smoothstep(0., .35, uReal));')
       .replace('#include <emissivemap_fragment>', `
         float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.);
         totalEmissiveRadiance += tint * ao * uReal * (.04 + rim*.20 + uGlow*.09);

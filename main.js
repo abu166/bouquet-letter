@@ -1,7 +1,7 @@
-import config from './config.js?v=2';
+import config from './config.js?v=3';
 
 const $ = s => document.querySelector(s);
-const cover = $('#cover'), opening = $('#opening'), closing = $('#closing'), read = $('#read'), letter = $('#letter'), canvas = $('#scene');
+const cover = $('#cover'), closing = $('#closing'), read = $('#read'), letter = $('#letter'), canvas = $('#scene');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const query = new URLSearchParams(location.search);
 const frozen = query.has('t') ? +query.get('t') : null;   // ?t=12 shows one moment, for checking the design
@@ -9,7 +9,6 @@ const frozen = query.has('t') ? +query.get('t') : null;   // ?t=12 shows one mom
 /* ---------- words ---------- */
 
 $('.env-name').textContent = config.envelope;
-opening.textContent = config.opening;
 $('.greeting').textContent = config.letter.greeting;
 $('.body').append(...config.letter.paragraphs.map(t => Object.assign(document.createElement('p'), { textContent: t })));
 $('.signoff').textContent = [config.letter.signoff, config.letter.signature].filter(Boolean).join('\n');
@@ -38,7 +37,7 @@ async function scene() {
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { RoomEnvironment }, B] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
     import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js'),
-    import('three/addons/environments/RoomEnvironment.js'), import('./bouquet.js?v=2'),
+    import('three/addons/environments/RoomEnvironment.js'), import('./bouquet.js?v=3'),
     document.fonts.load('500 40px Caveat', config.tag),
   ]);
 
@@ -74,6 +73,7 @@ async function scene() {
         }
         gl_FragColor = vec4(c + (n(gl_FragCoord.xy)-.5)*.0025, 1.); }`,
   }));
+  back.renderOrder = -1;
   world.add(back);
 
   world.add(new THREE.HemisphereLight('#ffe3ea', '#8e3f5c', .65));
@@ -149,9 +149,10 @@ async function scene() {
     b.letters.pts.visible = t < T.real + 3;
     b.letters.u.uBloom.value = .62 + .38 * smooth(span(t, .3, 3.6));
     b.hero.update(() => 1, () => 1);
+    b.hero.mesh.material.colorWrite = t > T.real - .2;   // until then it only hides the letters behind it
     b.hero.stems.visible = t > T.wrap;
     b.hero.mesh.geometry.attributes.iBloom.array[0] = b.letters.u.uBloom.value;
-    b.hero.uniforms.uReal.value = .012 + .988 * smooth(span(t, T.real - .2, T.real + 2.2));
+    b.hero.uniforms.uReal.value = .001 + .999 * smooth(span(t, T.real - .2, T.real + 2.2));
 
     const grow = f => span(t, T.bloom + f.at * (T.last - T.bloom - 2.2), T.bloom + f.at * (T.last - T.bloom - 2.2) + 2.4);
     if (t < T.last + .5 || !pose.done) {
@@ -159,7 +160,7 @@ async function scene() {
       b.roses.update(rise, grow); b.peonies.update(rise, grow);
       b.wrap.sheets.forEach(s => {
         const g = out(span(t, T.wrap + s.userData.order * 1.6, T.wrap + s.userData.order * 1.6 + 1.7));
-        s.visible = g > 0; s.scale.set(.25 + .75 * g, Math.max(.001, g), .25 + .75 * g);
+        s.visible = g > 0; s.scale.set(.06 + .94 * g, Math.max(.001, g), .06 + .94 * g);
       });
       const g = out(span(t, T.wrap + .3, T.wrap + 2.9));
       b.green.visible = g > 0; b.green.scale.set(.3 + .7 * g, Math.max(.001, g), .3 + .7 * g);
@@ -187,7 +188,6 @@ async function scene() {
     ready = c === 1;
     if (c === 0) b.root.rotation.y = (t - T.pull) * .035;
   
-    opening.style.opacity = span(t, 7.2, 8.4) * (1 - span(t, 12.4, 13.6));
     typeClosing((t - T.close) * 11);
     if (t > T.close + 1.8) showRead();
   }
@@ -195,9 +195,9 @@ async function scene() {
   let start = null, prev = 0, frame = 0, slow = 0, seen = 0;
   function tick(now) {
     requestAnimationFrame(tick);
-    if (start === null || (letter.open && !dirty)) { if (start !== null) { start += now - prev; prev = now; } return; }
+    if ((start === null || letter.open) && !dirty) { if (start !== null) { start += now - prev; prev = now; } return; }
     const dt = Math.min(100, now - prev);
-    if (now - prev > 400) start += now - prev - 16;      // she switched tabs: carry on where it stopped
+    if (start !== null && now - prev > 400) start += now - prev - 16;      // she switched tabs: carry on where it stopped
     prev = now;
     const k = dt / 16.7, resting = !drag && now - touched > 3500;
     if (!drag) { yaw += vy * k; vy *= Math.pow(.94, k); }
@@ -207,7 +207,7 @@ async function scene() {
       yaw += (front - yaw) * Math.min(1, .015 * k); pitch -= pitch * Math.min(1, .015 * k);
     }
     if (dirty) { dirty = false; resize(); }
-    const t = frozen ?? (calm ? 30 : (now - start) / 1000);
+    const t = frozen ?? (start === null ? 0 : calm ? 30 : (now - start) / 1000);
     pose(t, calm ? 4 : t);
     if (frame++ % (t < T.last ? 2 : 3) === 0) renderer.shadowMap.needsUpdate = true;
     composer.render();
@@ -217,7 +217,8 @@ async function scene() {
   }
 
   pose(30, 0); renderer.shadowMap.needsUpdate = true; composer.render();   // warm up every shader behind the envelope
-  pose.done = false; pose(0, 0); typeClosing(0); read.disabled = true; read.classList.remove('on');
+  pose.done = false; pose(0, 0); composer.render();   // and leave the first moment on screen, not the last
+  typeClosing(0); read.disabled = true; read.classList.remove('on');
   requestAnimationFrame(tick);
   play = () => { prev = performance.now(); start = prev; pose.done = false; };
 }

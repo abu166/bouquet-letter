@@ -2,7 +2,6 @@
 export default {
   tag: 'Mimi',                                  // on the gift tag
   envelope: 'for Mimi',                         // on the front of the envelope
-  opening: 'Real flowers fade. These never will.',
   closing: 'Yours, forever.',
 
   letter: {

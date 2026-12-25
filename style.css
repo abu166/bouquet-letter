@@ -16,7 +16,6 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #scene.over-tag{cursor:pointer}
 
 .line{text-align:center;font-size:clamp(1.45rem,5.6vw,2.3rem);line-height:1.2;text-wrap:balance;text-shadow:0 0 28px #14060d,0 0 8px #14060d}
-#opening{position:fixed;left:0;right:0;top:max(6vh,calc(env(safe-area-inset-top) + 18px));padding:0 24px;opacity:0;pointer-events:none}
 #ending{position:fixed;left:0;right:0;bottom:max(3.2vh,calc(env(safe-area-inset-bottom) + 14px));display:grid;justify-items:center;gap:12px;padding:0 24px;pointer-events:none}
 #closing{min-height:1.2em}
 #closing .heart{color:#ff4f8c;font-style:normal;margin-left:.25em;display:inline-block;animation:beat 1.5s ease-in-out infinite}
